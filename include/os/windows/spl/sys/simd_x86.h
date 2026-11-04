@@ -17,8 +17,8 @@
  * USER API:
  *
  * Kernel fpu methods:
- * 	kfpu_begin()
- * 	kfpu_end()
+ * 	kfpu_begin(kfpu_ctx_t *)
+ * 	kfpu_end(kfpu_ctx_t *)
  *
  * SIMD support:
  *
@@ -93,25 +93,24 @@ xgetbv(uint32_t c)
 
 extern uint32_t kfpu_state;
 
-#define	kfpu_begin() \
-	NTSTATUS saveStatus = STATUS_INVALID_PARAMETER; \
-	XSTATE_SAVE SaveState; \
-	saveStatus = KeSaveExtendedProcessorState(kfpu_state, &SaveState);
+/*
+ * The caller declares a kfpu_ctx_t for each region of FPU use. It holds the
+ * state KeSaveExtendedProcessorState() saved, until kfpu_end() restores it.
+ */
+typedef struct kfpu_ctx {
+	NTSTATUS	saveStatus;
+	XSTATE_SAVE	SaveState;
+} kfpu_ctx_t;
 
-#define	kfpu_begin_cont() \
-	saveStatus = KeSaveExtendedProcessorState(kfpu_state, &SaveState);
+#define	kfpu_begin(ctx) \
+	((ctx)->saveStatus = \
+	KeSaveExtendedProcessorState(kfpu_state, &(ctx)->SaveState))
 
-#define	kfpu_end() \
-	if (NT_SUCCESS(saveStatus)) \
-		KeRestoreExtendedProcessorState(&SaveState);
-
-#define	kfpu_begin_ctx(O) \
-	(O)->saveStatus = \
-	KeSaveExtendedProcessorState(kfpu_state, &(O)->SaveState);
-
-#define	kfpu_end_ctx(O) \
-	if (NT_SUCCESS(((O)->saveStatus))) \
-		KeRestoreExtendedProcessorState(&(O)->SaveState);
+#define	kfpu_end(ctx) \
+	do { \
+		if (NT_SUCCESS((ctx)->saveStatus)) \
+			KeRestoreExtendedProcessorState(&(ctx)->SaveState); \
+	} while (0)
 
 #define	simd_stat_init()	0
 #define	simd_stat_fini()	0
