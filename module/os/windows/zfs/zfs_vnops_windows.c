@@ -7885,10 +7885,11 @@ zfs_write_wrap(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 		vp->FileHeader.AllocationSize.QuadPart = newlength;
 		vp->FileHeader.FileSize.QuadPart = newlength;
 		/*
-		 * Keep VDL at the old end until CcCopyWrite has filled the cache.
-		 * A cache miss can issue a paging read before the copy, while the
-		 * dnode still has its old block size.  Treating the new tail as
-		 * valid would read past that block and panic in the DMU.
+		 * Keep VDL at the old end until CcCopyWrite has filled the
+		 * cache.  A cache miss can issue a paging read before the copy,
+		 * while the dnode still has its old block size.  Treating the
+		 * new tail as valid would read past that block and panic in
+		 * the DMU.
 		 */
 
 		dprintf("AllocationSize = %I64x\n",
@@ -7984,8 +7985,9 @@ zfs_write_wrap(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 		}
 
 		/*
-		 * Advance VDL only after the cached write succeeds.  Until then,
-		 * a cache-miss paging read must zero-fill the unwritten tail.
+		 * Advance VDL only after the cached write succeeds.  Until
+		 * then, a cache-miss paging read must zero-fill the unwritten
+		 * tail.
 		 */
 		if (NT_SUCCESS(Status) &&
 		    newlength >
