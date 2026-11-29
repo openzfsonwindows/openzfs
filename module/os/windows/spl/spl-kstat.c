@@ -794,31 +794,34 @@ kstat_timer_init(kstat_timer_t *ktp, const char *name)
 	kstat_set_string(ktp->name, name);
 }
 
-static int
-default_kstat_update(kstat_t *ksp, int rw)
+/*
+ * A named kstat with long strings is snapshotted as its kstat_named_t array
+ * followed by the strings, so ks_data_size has to include their buffers.
+ */
+static void
+kstat_named_strings_size(kstat_t *ksp)
 {
 	uint_t i;
 	size_t len = 0;
-	kstat_named_t *knp;
+	kstat_named_t *knp = KSTAT_NAMED_PTR(ksp);
 
+	for (i = 0; i < ksp->ks_ndata; i++, knp++) {
+		if (knp->data_type == KSTAT_DATA_STRING)
+			len += KSTAT_NAMED_STR_BUFLEN(knp);
+	}
+	ksp->ks_data_size = ksp->ks_ndata * sizeof (kstat_named_t) + len;
+}
+
+static int
+default_kstat_update(kstat_t *ksp, int rw)
+{
 	/*
 	 * Named kstats with variable-length long strings have a standard
 	 * way of determining how much space is needed to hold the snapshot:
 	 */
 	if (ksp->ks_data != NULL && ksp->ks_type == KSTAT_TYPE_NAMED &&
-	    (ksp->ks_flags & (KSTAT_FLAG_VAR_SIZE | KSTAT_FLAG_LONGSTRINGS))) {
-
-		/*
-		 * Add in the space required for the strings
-		 */
-		knp = KSTAT_NAMED_PTR(ksp);
-		for (i = 0; i < ksp->ks_ndata; i++, knp++) {
-			if (knp->data_type == KSTAT_DATA_STRING)
-				len += KSTAT_NAMED_STR_BUFLEN(knp);
-		}
-		ksp->ks_data_size =
-		    ksp->ks_ndata * sizeof (kstat_named_t) + len;
-	}
+	    (ksp->ks_flags & (KSTAT_FLAG_VAR_SIZE | KSTAT_FLAG_LONGSTRINGS)))
+		kstat_named_strings_size(ksp);
 	return (0);
 }
 
@@ -1621,6 +1624,17 @@ read_kstat_data(int *rvalp, void *user_ksp, int flag)
 			kmem_free(kbuf, allocsize);
 		return (error);
 	}
+
+	/*
+	 * A provider's own ks_update routine does not necessarily account
+	 * for the strings of a named kstat in ks_data_size (the dataset
+	 * kstats do not, as the common code leaves that to the platform),
+	 * and the snapshot only copies strings out when it does.
+	 */
+	if (ksp->ks_update != default_kstat_update &&
+	    ksp->ks_data != NULL && ksp->ks_type == KSTAT_TYPE_NAMED &&
+	    (ksp->ks_flags & KSTAT_FLAG_LONGSTRINGS))
+		kstat_named_strings_size(ksp);
 
 	kbufsize = ksp->ks_data_size;
 	ubufsize = user_kstat.ks_data_size;
