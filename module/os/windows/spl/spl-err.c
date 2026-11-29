@@ -59,15 +59,13 @@ cmn_err(int ce, const char *fmt, ...)
 	va_end(ap);
 } /* cmn_err() */
 
-void
-spl_panic(const char *file, const char *func, int line, const char *fmt, ...)
+static void
+vspl_panic(const char *file, const char *func, int line, const char *fmt,
+    va_list ap)
 {
 	char msg[MAXMSGLEN];
-	va_list ap;
 
-	va_start(ap, fmt);
 	_vsnprintf(msg, sizeof (msg) - 1, fmt, ap);
-	va_end(ap);
 
 	/* Log to debugger output and circular buffer */
 	KdPrintEx((DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL,
@@ -94,6 +92,16 @@ spl_panic(const char *file, const char *func, int line, const char *fmt, ...)
 	    (ULONG_PTR)msg);
 }
 
+void
+spl_panic(const char *file, const char *func, int line, const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	vspl_panic(file, func, line, fmt, ap);
+	va_end(ap);
+}
+
 // Backward compatible, loses FILE/FUNCTION/LINE
 // but no longer used much in ZFS.
 void
@@ -102,6 +110,6 @@ panic(const char *fmt, ...)
 	va_list ap;
 
 	va_start(ap, fmt);
-	spl_panic(__FILE__, __FUNCTION__, __LINE__, fmt, ap);
+	vspl_panic(__FILE__, __FUNCTION__, __LINE__, fmt, ap);
 	va_end(ap);
 }
