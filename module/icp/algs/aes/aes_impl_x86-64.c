@@ -36,15 +36,19 @@ aes_x86_64_generate(aes_key_t *key, const uint32_t *keyarr32, int keybits)
 	    keyarr32, keybits);
 }
 
-/* Users of ASMABI requires all calls to be from wrappers */
-static void
+/*
+ * Users of ASMABI requires all calls to be from wrappers. The wrappers are
+ * stored in an aes_encrypt_f/aes_decrypt_f, so they carry ASMABI as well:
+ * the default calling convention only matches it on Linux and FreeBSD.
+ */
+static void ASMABI
 aes_x86_64_encrypt(const uint32_t rk[], int Nr, const uint32_t pt[4],
     uint32_t ct[4])
 {
 	aes_encrypt_amd64(rk, Nr, pt, ct);
 }
 
-static void
+static void ASMABI
 aes_x86_64_decrypt(const uint32_t rk[], int Nr, const uint32_t ct[4],
     uint32_t pt[4])
 {
