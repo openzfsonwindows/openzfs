@@ -12016,8 +12016,7 @@ pnp_query_di(PDEVICE_OBJECT DeviceObject, PIRP Irp, PIO_STACK_LOCATION IrpSp)
 				pDI->Write = ZvolDiWrite;
 				Irp->IoStatus.Information = 0;
 				status = STATUS_SUCCESS;
-			}
-			else
+			} else
 				status = STATUS_NOT_FOUND;
 		}
 	} else

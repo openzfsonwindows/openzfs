@@ -2891,8 +2891,7 @@ kmem_reap_start(void *flag)
 		/*
 		 * if we have segkp under heap, reap segkp cache.
 		 */
-	}
-	else
+	} else
 		kmem_cache_applyall_id(kmem_cache_reap, kmem_taskq, TQ_NOSLEEP);
 
 	/*

@@ -112,9 +112,7 @@ gmatch(const char *s, const char *p)
 						ok++;
 					else
 						return (0);
-				}
-				else
-				{
+				} else {
 					if (scc == lc)
 						ok++;
 				}

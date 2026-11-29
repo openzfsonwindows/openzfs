@@ -384,9 +384,7 @@ void ZFSinCachePerfEnumerate(PCW_MASK_INFORMATION EnumerateInstances) {
 		TraceEvent(TRACE_ERROR,
 		    "%s:%d: Ansi to Unicode string conversion failed for %Z\n",
 		    __func__, __LINE__, &ansi_spa);
-	}
-	else
-	{
+	} else {
 		status = AddZFSinCachePerf(EnumerateInstances.Buffer,
 		    MapInvalidChars(&unicodeName), 0, NULL);
 		if (!NT_SUCCESS(status)) {
