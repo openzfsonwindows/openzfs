@@ -671,7 +671,8 @@ do_zfs_replay_rename(zfsvfs_t *zfsvfs, _lr_rename_t *lr, char *sname,
 	if (lr->lr_common.lrc_txtype & TX_CI)
 		vflg |= FIGNORECASE;
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
+	/* Like Linux, Windows zfs_rename() has no extra flags argument. */
 	error = zfs_rename(sdzp, sname, tdzp, tname, kcred, vflg, rflags,
 	    wo_vap);
 #else
