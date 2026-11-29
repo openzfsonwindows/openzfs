@@ -38,10 +38,30 @@ getcpuid()
 	return (cpuid % max_ncpus);
 }
 
+#if defined(__x86_64__)
+/*
+ * kfpu_begin() hands this mask to KeSaveExtendedProcessorState(), and only the
+ * components in it are saved and restored. A mask of 0 saves nothing, not
+ * even the AVX and AVX-512 upper state of the thread we are running in.
+ * Ask for what the OS has enabled and the SIMD code can touch.
+ *
+ * This does not preserve xmm6-xmm15, which the MS x64 ABI makes non-volatile:
+ * kfpu_begin()/kfpu_end() save and restore those themselves.
+ */
+static void
+kfpu_state_init(void)
+{
+	kfpu_state = (uint32_t)RtlGetEnabledExtendedFeatures(
+	    XSTATE_MASK_LEGACY | XSTATE_MASK_AVX | XSTATE_MASK_AVX512);
+	dprintf("SPL: kfpu mask 0x%x\n", kfpu_state);
+}
+#endif
+
 int
 spl_processor_init(void)
 {
 #if defined(__x86_64__)
+	kfpu_state_init();
 	dprintf("CPUID: %s%s%s%s%s%s%s\n",
 	    zfs_osxsave_available() ? "osxsave " : "",
 	    zfs_sse_available() ? "sse " : "",

@@ -96,20 +96,71 @@ extern uint32_t kfpu_state;
 /*
  * The caller declares a kfpu_ctx_t for each region of FPU use. It holds the
  * state KeSaveExtendedProcessorState() saved, until kfpu_end() restores it.
+ *
+ * KeSaveExtendedProcessorState() handles the extended components (AVX and
+ * AVX-512 upper state) but does NOT preserve xmm6-xmm15, even when asked for
+ * XSTATE_MASK_LEGACY. The MS x64 ABI makes those registers non-volatile: the
+ * compiler keeps values in them across calls, and the user-mode state of the
+ * calling thread lives in them. The SIMD code here is hand written and
+ * clobbers them without declaring so, so kfpu_begin()/kfpu_end() save and
+ * restore them by hand.
  */
 typedef struct kfpu_ctx {
 	NTSTATUS	saveStatus;
 	XSTATE_SAVE	SaveState;
+	uint64_t	xmm[20];	/* xmm6-xmm15 */
 } kfpu_ctx_t;
 
+static inline void
+kfpu_save_xmm(uint64_t *v)
+{
+	__asm__ __volatile__(
+	    "movdqu %%xmm6, 0(%0)\n\t"
+	    "movdqu %%xmm7, 16(%0)\n\t"
+	    "movdqu %%xmm8, 32(%0)\n\t"
+	    "movdqu %%xmm9, 48(%0)\n\t"
+	    "movdqu %%xmm10, 64(%0)\n\t"
+	    "movdqu %%xmm11, 80(%0)\n\t"
+	    "movdqu %%xmm12, 96(%0)\n\t"
+	    "movdqu %%xmm13, 112(%0)\n\t"
+	    "movdqu %%xmm14, 128(%0)\n\t"
+	    "movdqu %%xmm15, 144(%0)\n\t"
+	    : : "r" (v) : "memory");
+}
+
+/*
+ * Deliberately no xmm clobbers: the compiler must keep believing its own
+ * values in xmm6-xmm15 survived the region, and this puts them back.
+ */
+static inline void
+kfpu_restore_xmm(const uint64_t *v)
+{
+	__asm__ __volatile__(
+	    "movdqu 0(%0), %%xmm6\n\t"
+	    "movdqu 16(%0), %%xmm7\n\t"
+	    "movdqu 32(%0), %%xmm8\n\t"
+	    "movdqu 48(%0), %%xmm9\n\t"
+	    "movdqu 64(%0), %%xmm10\n\t"
+	    "movdqu 80(%0), %%xmm11\n\t"
+	    "movdqu 96(%0), %%xmm12\n\t"
+	    "movdqu 112(%0), %%xmm13\n\t"
+	    "movdqu 128(%0), %%xmm14\n\t"
+	    "movdqu 144(%0), %%xmm15\n\t"
+	    : : "r" (v) : "memory");
+}
+
 #define	kfpu_begin(ctx) \
-	((ctx)->saveStatus = \
-	KeSaveExtendedProcessorState(kfpu_state, &(ctx)->SaveState))
+	do { \
+		kfpu_save_xmm((ctx)->xmm); \
+		(ctx)->saveStatus = KeSaveExtendedProcessorState( \
+		    kfpu_state, &(ctx)->SaveState); \
+	} while (0)
 
 #define	kfpu_end(ctx) \
 	do { \
 		if (NT_SUCCESS((ctx)->saveStatus)) \
 			KeRestoreExtendedProcessorState(&(ctx)->SaveState); \
+		kfpu_restore_xmm((ctx)->xmm); \
 	} while (0)
 
 #define	simd_stat_init()	0
