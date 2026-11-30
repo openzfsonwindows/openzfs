@@ -28,6 +28,15 @@
 	kfpu_ctx_t kctx; kfpu_begin(&kctx); E(s, d, b); kfpu_end(&kctx); \
 }
 
+/*
+ * The aarch64 assembly is built into the Windows kernel driver only. User
+ * mode cannot read the CPU ID registers that zfs_sha256_available() uses
+ * (MRS ID_AA64ISAR0_EL1 traps at EL0), so it keeps the generic code.
+ */
+#if defined(__aarch64__) && (!defined(_WIN32) || defined(_KERNEL))
+#define	SHA256_AARCH64_ASM
+#endif
+
 #if defined(__x86_64) || defined(__aarch64__) || defined(__arm__) || \
     defined(__PPC64__)
 /* some implementation is always okay */
@@ -112,7 +121,7 @@ const sha256_ops_t sha256_shani_impl = {
 };
 #endif
 
-#elif (defined(__aarch64__) && !defined(_WIN32)) || defined(__arm__)
+#elif defined(SHA256_AARCH64_ASM) || defined(__arm__)
 extern void zfs_sha256_block_armv7(uint32_t s[8], const void *, size_t);
 
 static inline void
@@ -195,7 +204,7 @@ static const sha256_ops_t *const sha256_impls[] = {
 #if defined(__x86_64) && HAVE_SIMD(SSE4_1)
 	&sha256_shani_impl,
 #endif
-#if (defined(__aarch64__) && !defined(_WIN32)) || defined(__arm__)
+#if defined(SHA256_AARCH64_ASM) || defined(__arm__)
 	&sha256_armv7_impl,
 #if __ARM_ARCH > 6
 	&sha256_neon_impl,

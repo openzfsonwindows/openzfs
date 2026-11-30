@@ -22,6 +22,12 @@
 
 #if defined(__aarch64__)
 
+/*
+ * Windows ARM64 is COFF: the ELF note section and the .type/.size
+ * directives only exist for ELF targets, so they are not emitted there.
+ */
+
+#if !defined(_WIN32)
 	.section	.note.gnu.property,"a",@note
 	.p2align	3
 	.word	4
@@ -32,10 +38,13 @@
 	.word	4
 	.word	3
 	.word	0
+#endif
 .text
 
-.align	6
+.p2align	6
+#if !defined(_WIN32)
 .type	.LK256,%object
+#endif
 .LK256:
 	.long	0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5
 	.long	0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5
@@ -54,11 +63,15 @@
 	.long	0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208
 	.long	0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
 	.long	0	//terminator
+#if !defined(_WIN32)
 .size	.LK256,.-.LK256
+#endif
 
 .globl	zfs_sha256_block_armv7
+#if !defined(_WIN32)
 .type	zfs_sha256_block_armv7,%function
-.align	6
+#endif
+.p2align	6
 zfs_sha256_block_armv7:
 	hint	#34					// bti c
 	stp	x29,x30,[sp,#-128]!
@@ -1021,11 +1034,15 @@ zfs_sha256_block_armv7:
 	ldp	x27,x28,[x29,#80]
 	ldp	x29,x30,[sp],#128
 	ret
+#if !defined(_WIN32)
 .size	zfs_sha256_block_armv7,.-zfs_sha256_block_armv7
+#endif
 
 .globl	zfs_sha256_block_armv8
+#if !defined(_WIN32)
 .type	zfs_sha256_block_armv8,%function
-.align	6
+#endif
+.p2align	6
 zfs_sha256_block_armv8:
 	hint		#34				// bti c
 .Lv8_entry:
@@ -1162,11 +1179,15 @@ zfs_sha256_block_armv8:
 
 	ldr		x29,[sp],#16
 	ret
+#if !defined(_WIN32)
 .size	zfs_sha256_block_armv8,.-zfs_sha256_block_armv8
+#endif
 
 .globl	zfs_sha256_block_neon
+#if !defined(_WIN32)
 .type	zfs_sha256_block_neon,%function
-.align	4
+#endif
+.p2align	4
 zfs_sha256_block_neon:
 	hint	#34					// bti c
 .Lneon_entry:
@@ -1208,7 +1229,7 @@ zfs_sha256_block_neon:
 	mov	w15,wzr
 	b	.L_00_48
 
-.align	4
+.p2align	4
 .L_00_48:
 	ext	v4.16b,v0.16b,v1.16b,#4
 	add	w10,w10,w12
@@ -2008,6 +2029,8 @@ zfs_sha256_block_neon:
 	ldr	x29,[x29]
 	add	sp,sp,#16*4+16
 	ret
+#if !defined(_WIN32)
 .size	zfs_sha256_block_neon,.-zfs_sha256_block_neon
+#endif
 
 #endif
