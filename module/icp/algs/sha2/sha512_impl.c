@@ -29,6 +29,15 @@
 	kfpu_ctx_t kctx; kfpu_begin(&kctx); E(s, d, b); kfpu_end(&kctx); \
 }
 
+/*
+ * The aarch64 assembly is built into the Windows kernel driver only. User
+ * mode cannot read the CPU ID registers that zfs_sha512_available() uses
+ * (MRS ID_AA64ISAR0_EL1 traps at EL0), so it keeps the generic code.
+ */
+#if defined(__aarch64__) && (!defined(_WIN32) || defined(_KERNEL))
+#define	SHA512_AARCH64_ASM
+#endif
+
 #if defined(__x86_64) || defined(__aarch64__) || defined(__arm__) || \
     defined(__aarch64__) || defined(__arm__) || defined(__PPC64__)
 /* some implementation is always okay */
@@ -97,7 +106,7 @@ const sha512_ops_t sha512_sha512ext_impl = {
 };
 #endif
 
-#elif (defined(__aarch64__) && !defined(_WIN32)) || defined(__arm__)
+#elif defined(SHA512_AARCH64_ASM) || defined(__arm__)
 extern void zfs_sha512_block_armv7(uint64_t s[8], const void *, size_t);
 
 static inline void
@@ -112,7 +121,7 @@ const sha512_ops_t sha512_armv7_impl = {
 	.name = "armv7"
 };
 
-#if (defined(__aarch64__) && !defined(_WIN32))
+#if defined(SHA512_AARCH64_ASM)
 static boolean_t sha512_have_armv8ce(void)
 {
 	return (kfpu_allowed() && zfs_sha512_available());
@@ -179,9 +188,9 @@ static const sha512_ops_t *const sha512_impls[] = {
 #if defined(__x86_64) && HAVE_SIMD(SHA512EXT)
 	&sha512_sha512ext_impl,
 #endif
-#if (defined(__aarch64__) && !defined(_WIN32)) || defined(__arm__)
+#if defined(SHA512_AARCH64_ASM) || defined(__arm__)
 	&sha512_armv7_impl,
-#if (defined(__aarch64__) && !defined(_WIN32))
+#if defined(SHA512_AARCH64_ASM)
 	&sha512_armv8_impl,
 #endif
 #if defined(__arm__) && __ARM_ARCH > 6
