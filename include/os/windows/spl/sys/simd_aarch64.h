@@ -22,6 +22,8 @@
  *   zfs_neon_available()
  *   zfs_sha256_available()
  *   zfs_sha512_available()
+ *   zfs_aesv8_available()
+ *   zfs_pmull_available()
  */
 
 #ifndef _WINDOWS_SIMD_AARCH64_H
@@ -102,12 +104,19 @@ zfs_aesv8_available(void)
 	return ((ftr >> 4) & 0xf);
 }
 
+/*
+ * Check if PMULL (64x64 -> 128 bit polynomial multiply) is available
+ */
 static inline boolean_t
 zfs_pmull_available(void)
 {
 	uint64_t ftr;
 	get_ftr(ID_AA64ISAR0_EL1, ftr);
-	return ((ftr >> 8) & 0xf);
+	/*
+	 * ISAR0.AES, bits [7:4], is 1 for the AES instructions alone, and 2
+	 * once PMULL/PMULL2 are there too. Bits [11:8] are SHA1.
+	 */
+	return (((ftr >> 4) & 0xf) >= 2);
 }
 
 #endif /* _WINDOWS_SIMD_AARCH64_H */
