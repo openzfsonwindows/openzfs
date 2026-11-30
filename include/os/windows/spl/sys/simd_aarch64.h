@@ -87,7 +87,8 @@ zfs_sha512_available(void)
 {
 	uint64_t ftr;
 	get_ftr(ID_AA64ISAR0_EL1, ftr);
-	return ((ftr >> 12) & 0x3);
+	/* ISAR0.SHA2 is 1 for SHA256 alone, and 2 once SHA512 is there too. */
+	return (((ftr >> 12) & 0xf) >= 2);
 }
 
 /*
