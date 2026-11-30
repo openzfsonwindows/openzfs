@@ -841,6 +841,8 @@ param_set_raidz_impl(ZFS_MODULE_PARAM_ARGS)
 		return (0);
 	}
 
+	/* The new name is in *ptr, buf still holds the listing from the get */
+	strlcpy(buf, *ptr, sizeof (buf));
 	rc = vdev_raidz_impl_set(buf);
 	return (rc);
 }
