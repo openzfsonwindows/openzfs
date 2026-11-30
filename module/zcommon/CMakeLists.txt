@@ -27,6 +27,9 @@ elseif (CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
 		zfs_fletcher_sse.c
 	)
 elseif (CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+	target_sources(zcommonkern PRIVATE
+	  zfs_fletcher_aarch64_neon.c
+	)
 endif()
 
 
