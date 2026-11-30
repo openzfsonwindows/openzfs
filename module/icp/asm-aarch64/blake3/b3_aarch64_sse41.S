@@ -24,6 +24,24 @@
 
 #if defined(__aarch64__)
 
+/*
+ * Windows ARM64 assembles to COFF: there are no ELF .type/.size directives or
+ * note sections, the read-only data section has another name, and the unwind
+ * information is not .cfi_*. These expand to exactly what was there before
+ * for every other target.
+ */
+#if defined(_WIN32)
+#define	ELF_TYPE(...)
+#define	ELF_SIZE(...)
+#define	CFI(...)
+#define	RODATA_CST16	.section .rdata,"dr"
+#else
+#define	ELF_TYPE(...)	.type __VA_ARGS__
+#define	ELF_SIZE(...)	.size __VA_ARGS__
+#define	CFI(...)	__VA_ARGS__
+#define	RODATA_CST16	.section .rodata.cst16,"aM",@progbits,16
+#endif
+
 /* check for .cfi_negate_ra_state assembler support */
 #if defined(HAVE_AS_CFI_PSEUDO_OP)
 #define CFI_NEGATE_RA_STATE .cfi_negate_ra_state
@@ -32,6 +50,7 @@
 #endif
 
 	.text
+#if !defined(_WIN32)
 	.section	.note.gnu.property,"a",@note
 	.p2align	3
 	.word	4
@@ -43,22 +62,23 @@
 	.word	3
 	.word	0
 .Lsec_end0:
+#endif
 	.text
 	.globl	zfs_blake3_compress_in_place_sse41
 	.p2align	2
-	.type	zfs_blake3_compress_in_place_sse41,@function
+	ELF_TYPE(zfs_blake3_compress_in_place_sse41,@function)
 zfs_blake3_compress_in_place_sse41:
-	.cfi_startproc
+	CFI(.cfi_startproc)
 	hint	#25
 	CFI_NEGATE_RA_STATE
 	sub	sp, sp, #96
 	stp	x29, x30, [sp, #64]
 	add	x29, sp, #64
 	str	x19, [sp, #80]
-	.cfi_def_cfa w29, 32
-	.cfi_offset w19, -16
-	.cfi_offset w30, -24
-	.cfi_offset w29, -32
+	CFI(.cfi_def_cfa w29, 32)
+	CFI(.cfi_offset w19, -16)
+	CFI(.cfi_offset w30, -24)
+	CFI(.cfi_offset w29, -32)
 	mov	x19, x0
 	mov	w5, w4
 	mov	x4, x3
@@ -78,14 +98,14 @@ zfs_blake3_compress_in_place_sse41:
 	hint	#29
 	ret
 .Lfunc_end0:
-	.size	zfs_blake3_compress_in_place_sse41, .Lfunc_end0-zfs_blake3_compress_in_place_sse41
-	.cfi_endproc
+	ELF_SIZE(zfs_blake3_compress_in_place_sse41, .Lfunc_end0-zfs_blake3_compress_in_place_sse41)
+	CFI(.cfi_endproc)
 
-	.section	.rodata.cst16,"aM",@progbits,16
+	RODATA_CST16
 	.p2align	4
 .LCPI1_0:
-	.xword	-4942790177982912921
-	.xword	-6534734903820487822
+	.quad	-4942790177982912921
+	.quad	-6534734903820487822
 .LCPI1_1:
 	.byte	2
 	.byte	3
@@ -122,9 +142,9 @@ zfs_blake3_compress_in_place_sse41:
 	.byte	12
 	.text
 	.p2align	2
-	.type	compress_pre,@function
+	ELF_TYPE(compress_pre,@function)
 compress_pre:
-	.cfi_startproc
+	CFI(.cfi_startproc)
 	hint	#34
 	fmov	s1, w3
 	movi	d0, #0x0000ff000000ff
@@ -555,25 +575,25 @@ compress_pre:
 	stp	q2, q3, [x0]
 	ret
 .Lfunc_end1:
-	.size	compress_pre, .Lfunc_end1-compress_pre
-	.cfi_endproc
+	ELF_SIZE(compress_pre, .Lfunc_end1-compress_pre)
+	CFI(.cfi_endproc)
 
 	.globl	zfs_blake3_compress_xof_sse41
 	.p2align	2
-	.type	zfs_blake3_compress_xof_sse41,@function
+	ELF_TYPE(zfs_blake3_compress_xof_sse41,@function)
 zfs_blake3_compress_xof_sse41:
-	.cfi_startproc
+	CFI(.cfi_startproc)
 	hint	#25
 	CFI_NEGATE_RA_STATE
 	sub	sp, sp, #96
 	stp	x29, x30, [sp, #64]
 	add	x29, sp, #64
 	stp	x20, x19, [sp, #80]
-	.cfi_def_cfa w29, 32
-	.cfi_offset w19, -8
-	.cfi_offset w20, -16
-	.cfi_offset w30, -24
-	.cfi_offset w29, -32
+	CFI(.cfi_def_cfa w29, 32)
+	CFI(.cfi_offset w19, -8)
+	CFI(.cfi_offset w20, -16)
+	CFI(.cfi_offset w30, -24)
+	CFI(.cfi_offset w29, -32)
 	mov	x20, x0
 	mov	x19, x5
 	mov	w5, w4
@@ -600,10 +620,10 @@ zfs_blake3_compress_xof_sse41:
 	hint	#29
 	ret
 .Lfunc_end2:
-	.size	zfs_blake3_compress_xof_sse41, .Lfunc_end2-zfs_blake3_compress_xof_sse41
-	.cfi_endproc
+	ELF_SIZE(zfs_blake3_compress_xof_sse41, .Lfunc_end2-zfs_blake3_compress_xof_sse41)
+	CFI(.cfi_endproc)
 
-	.section	.rodata.cst16,"aM",@progbits,16
+	RODATA_CST16
 	.p2align	4
 .LCPI3_0:
 	.word	0
@@ -652,9 +672,9 @@ zfs_blake3_compress_xof_sse41:
 	.text
 	.globl	zfs_blake3_hash_many_sse41
 	.p2align	2
-	.type	zfs_blake3_hash_many_sse41,@function
+	ELF_TYPE(zfs_blake3_hash_many_sse41,@function)
 zfs_blake3_hash_many_sse41:
-	.cfi_startproc
+	CFI(.cfi_startproc)
 	hint	#34
 	stp	d15, d14, [sp, #-144]!
 	stp	d13, d12, [sp, #16]
@@ -666,25 +686,25 @@ zfs_blake3_hash_many_sse41:
 	stp	x22, x21, [sp, #112]
 	stp	x20, x19, [sp, #128]
 	sub	sp, sp, #368
-	.cfi_def_cfa_offset 512
-	.cfi_offset w19, -8
-	.cfi_offset w20, -16
-	.cfi_offset w21, -24
-	.cfi_offset w22, -32
-	.cfi_offset w23, -40
-	.cfi_offset w24, -48
-	.cfi_offset w25, -56
-	.cfi_offset w26, -64
-	.cfi_offset w27, -72
-	.cfi_offset w29, -80
-	.cfi_offset b8, -88
-	.cfi_offset b9, -96
-	.cfi_offset b10, -104
-	.cfi_offset b11, -112
-	.cfi_offset b12, -120
-	.cfi_offset b13, -128
-	.cfi_offset b14, -136
-	.cfi_offset b15, -144
+	CFI(.cfi_def_cfa_offset 512)
+	CFI(.cfi_offset w19, -8)
+	CFI(.cfi_offset w20, -16)
+	CFI(.cfi_offset w21, -24)
+	CFI(.cfi_offset w22, -32)
+	CFI(.cfi_offset w23, -40)
+	CFI(.cfi_offset w24, -48)
+	CFI(.cfi_offset w25, -56)
+	CFI(.cfi_offset w26, -64)
+	CFI(.cfi_offset w27, -72)
+	CFI(.cfi_offset w29, -80)
+	CFI(.cfi_offset b8, -88)
+	CFI(.cfi_offset b9, -96)
+	CFI(.cfi_offset b10, -104)
+	CFI(.cfi_offset b11, -112)
+	CFI(.cfi_offset b12, -120)
+	CFI(.cfi_offset b13, -128)
+	CFI(.cfi_offset b14, -136)
+	CFI(.cfi_offset b15, -144)
 	ldr	x8, [sp, #520]
 	adrp	x11, .LCPI3_1
 	ldrb	w9, [sp, #512]
@@ -2391,7 +2411,9 @@ zfs_blake3_hash_many_sse41:
 	ldp	d15, d14, [sp], #144
 	ret
 .Lfunc_end3:
-	.size	zfs_blake3_hash_many_sse41, .Lfunc_end3-zfs_blake3_hash_many_sse41
-	.cfi_endproc
+	ELF_SIZE(zfs_blake3_hash_many_sse41, .Lfunc_end3-zfs_blake3_hash_many_sse41)
+	CFI(.cfi_endproc)
+#if !defined(_WIN32)
 	.section	".note.GNU-stack","",@progbits
+#endif
 #endif

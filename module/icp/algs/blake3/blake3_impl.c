@@ -22,7 +22,15 @@
 
 #include "blake3_impl.h"
 
-#if (defined(__aarch64__) && !defined(_WIN32)) || \
+/*
+ * The aarch64 assembly is built into the Windows kernel driver only; the
+ * user mode libraries keep the generic code.
+ */
+#if defined(__aarch64__) && (!defined(_WIN32) || defined(_KERNEL))
+#define	BLAKE3_AARCH64_ASM
+#endif
+
+#if defined(BLAKE3_AARCH64_ASM) || \
 	(defined(__x86_64) && HAVE_SIMD(SSE2)) || \
 	(defined(__PPC64__) && defined(__LITTLE_ENDIAN__))
 
@@ -94,7 +102,7 @@ const blake3_ops_t blake3_sse2_impl = {
 };
 #endif
 
-#if (defined(__aarch64__) && !defined(_WIN32)) || \
+#if defined(BLAKE3_AARCH64_ASM) || \
 	(defined(__x86_64) && HAVE_SIMD(SSE2)) || \
 	(defined(__PPC64__) && defined(__LITTLE_ENDIAN__))
 
@@ -269,12 +277,12 @@ extern const blake3_ops_t blake3_generic_impl;
 
 static const blake3_ops_t *const blake3_impls[] = {
 	&blake3_generic_impl,
-#if (defined(__aarch64__) && !defined(_WIN32)) || \
+#if defined(BLAKE3_AARCH64_ASM) || \
 	(defined(__x86_64) && HAVE_SIMD(SSE2)) || \
 	(defined(__PPC64__) && defined(__LITTLE_ENDIAN__))
 	&blake3_sse2_impl,
 #endif
-#if (defined(__aarch64__) && !defined(_WIN32)) || \
+#if defined(BLAKE3_AARCH64_ASM) || \
 	(defined(__x86_64) && HAVE_SIMD(SSE4_1)) || \
 	(defined(__PPC64__) && defined(__LITTLE_ENDIAN__))
 	&blake3_sse41_impl,

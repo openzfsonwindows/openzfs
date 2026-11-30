@@ -57,6 +57,8 @@ elseif (CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
 	)
 elseif (CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
 	target_sources(icpkern PRIVATE
+	  asm-aarch64/blake3/b3_aarch64_sse2.S
+	  asm-aarch64/blake3/b3_aarch64_sse41.S
 	  asm-aarch64/sha2/sha256-armv8.S
 	  asm-aarch64/sha2/sha512-armv8.S
 	)
