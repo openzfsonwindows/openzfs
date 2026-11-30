@@ -145,6 +145,33 @@ skip:
 	return (Status);
 }
 
+/*
+ * The *_impl tunables list every implementation with the active one in
+ * [brackets], and that list is what gets written back to the Registry. The
+ * setters only take a single name, so on the next load the list was rejected
+ * and a choice made in regedit (say "generic") only lasted until the reboot.
+ * Reduce such a list to the [selected] name, in place. Anything else, including
+ * a bracket pair with spaces in it, is left alone.
+ */
+static void
+sysctl_os_selected(char *str)
+{
+	char *lb = strchr(str, '[');
+	char *rb = (lb != NULL) ? strchr(lb + 1, ']') : NULL;
+	char *c;
+
+	if (rb == NULL || rb == lb + 1)
+		return;
+
+	for (c = lb + 1; c < rb; c++) {
+		if (*c == ' ' || *c == '\t')
+			return;
+	}
+
+	memmove(str, lb + 1, rb - lb - 1);
+	str[rb - lb - 1] = '\0';
+}
+
 void
 sysctl_os_process(PUNICODE_STRING pRegistryPath, ztunable_t *zt)
 {
@@ -304,6 +331,9 @@ sysctl_os_process(PUNICODE_STRING pRegistryPath, ztunable_t *zt)
 						goto failed;
 
 					strval[length] = 0;
+					/* Registry may hold our own list */
+					if (zt->zt_func != NULL)
+						sysctl_os_selected(strval);
 					val = strval;
 
 				}
