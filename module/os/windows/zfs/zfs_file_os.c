@@ -512,22 +512,26 @@ zfs_file_off(zfs_file_t *fp)
  *
  * Returns pointer to file private data.
  */
-extern kmutex_t zfsdev_state_lock;
-dev_t zfsdev_get_dev(void);
+extern zfsdev_state_t *zfsdev_private_get_state(void *);
 
 void *
 zfs_file_private(zfs_file_t *fp)
 {
 	dev_t dev;
-	void *zs;
 
 	/*
 	 * dev_t for a zfsdev handle is its FILE_OBJECT pointer (see
-	 * zfsdev_open(), which uses (dev_t)IrpSp->FileObject both as the
-	 * dev_t passed to zfsdev_state_init() and, via minor(), as
-	 * zs_minor).  fp->f_fp is that same FILE_OBJECT*, obtained by
+	 * zfsdev_open(), which passes (dev_t)IrpSp->FileObject to
+	 * zfsdev_state_init(), and zfsdev_private_set_state() records it
+	 * in zs_priv).  fp->f_fp is that same FILE_OBJECT*, obtained by
 	 * getf() via ObReferenceObjectByHandle() on the fd this zfs_file_t
 	 * wraps -- so it recovers the exact handle fp refers to.
+	 *
+	 * The whole pointer is the key. It must never be reduced to a
+	 * minor() here: that keeps only the low 20 bits, and two open
+	 * handles whose FILE_OBJECTs agree in those bits would find (and,
+	 * on close, destroy) each other's state, e.g. zed's zfs_zevent_t
+	 * freed under its blocked ZFS_IOC_EVENTS_NEXT.
 	 *
 	 * This used to call zfsdev_get_dev(), which reads a per-OS-thread
 	 * TSD slot set once in zfsdev_open() to "whichever dev_t this
@@ -543,16 +547,11 @@ zfs_file_private(zfs_file_t *fp)
 	 * zfs_zevent_next() (nvlist_common) via zc_cleanup_fd.
 	 */
 	dev = (dev_t)fp->f_fp;
-	dprintf("%s: fetching dev x%x\n", __func__, dev);
+	dprintf("%s: fetching dev x%llx\n", __func__, dev);
 	if (dev == 0)
 		return (NULL);
 
-	mutex_enter(&zfsdev_state_lock);
-	zs = zfsdev_get_state(minor(dev), ZST_ALL);
-	mutex_exit(&zfsdev_state_lock);
-	dprintf("%s: searching minor %d %p\n", __func__, minor(dev), zs);
-
-	return (zs);
+	return (zfsdev_private_get_state((void *)(uintptr_t)dev));
 }
 
 /*

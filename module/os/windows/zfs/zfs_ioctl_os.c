@@ -777,22 +777,27 @@ zfsdev_get_dev(void)
 	return ((dev_t)tsd_get(zfsdev_private_tsd));
 }
 
-/* We can't set ->private method, so this function does nothing */
+/*
+ * priv is the handle's FILE_OBJECT. There is no ->private_data to hang the
+ * state off, so remember the whole pointer in the state instead. It must not
+ * be squeezed into a minor number: the low bits of two live FILE_OBJECTs can
+ * be equal, which would make one handle find (and, when it closes, destroy)
+ * the state of another.
+ */
 void
 zfsdev_private_set_state(void *priv, zfsdev_state_t *zs)
 {
-	UNREFERENCED_PARAMETER(priv);
-	UNREFERENCED_PARAMETER(zs);
+	zs->zs_priv = priv;
 }
 
-/* Loop all zs looking for matching dev_t */
+/* Loop all zs looking for the matching FILE_OBJECT */
 zfsdev_state_t *
 zfsdev_private_get_state(void *priv)
 {
-	dev_t dev = (dev_t)priv;
 	zfsdev_state_t *zs;
+
 	mutex_enter(&zfsdev_state_lock);
-	zs = zfsdev_get_state(dev, ZST_ALL);
+	zs = zfsdev_get_state_priv(priv);
 	mutex_exit(&zfsdev_state_lock);
 	return (zs);
 }
@@ -806,7 +811,7 @@ zfsdev_open(dev_t dev, PIRP Irp)
 	PAGED_CODE();
 
 	mutex_enter(&zfsdev_state_lock);
-	if (zfsdev_get_state(minor(dev), ZST_ALL)) {
+	if (zfsdev_get_state_priv((void *)dev)) {
 		mutex_exit(&zfsdev_state_lock);
 		return (0);
 	}
@@ -825,7 +830,7 @@ zfsdev_release(dev_t dev, PIRP Irp)
 	/* zfsdev_state_destroy() doesn't check for NULL, so pre-lookup here */
 	void *priv;
 
-	priv = (void *)(uintptr_t)minor(dev);
+	priv = (void *)(uintptr_t)dev;
 	zfsdev_state_t *zs = zfsdev_private_get_state(priv);
 	if (zs != NULL)
 		zfsdev_state_destroy(priv);
