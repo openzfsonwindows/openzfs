@@ -611,9 +611,15 @@ typedef struct zfsdev_state {
 	minor_t			zs_minor;	/* made up minor number */
 	void			*zs_onexit;	/* onexit data */
 	void			*zs_zevent;	/* zevent data */
+#ifdef _WIN32
+	void			*zs_priv;	/* FILE_OBJECT of this handle */
+#endif
 } zfsdev_state_t;
 
 extern void *zfsdev_get_state(minor_t minor, enum zfsdev_state_type which);
+#ifdef _WIN32
+extern zfsdev_state_t *zfsdev_get_state_priv(void *priv);
+#endif
 extern int zfsdev_getminor(zfs_file_t *fp, minor_t *minorp);
 
 extern uint_t zfs_allow_log_key;
