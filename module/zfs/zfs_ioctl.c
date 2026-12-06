@@ -8520,6 +8520,28 @@ zfsdev_get_state(minor_t minor, enum zfsdev_state_type which)
 	return (NULL);
 }
 
+#ifdef _WIN32
+/*
+ * Find the state of one exact handle, by the pointer that
+ * zfsdev_private_set_state() recorded (its FILE_OBJECT).  The caller holds
+ * zfsdev_state_lock.
+ */
+zfsdev_state_t *
+zfsdev_get_state_priv(void *priv)
+{
+	zfsdev_state_t *zs;
+
+	ASSERT(MUTEX_HELD(&zfsdev_state_lock));
+
+	for (zs = &zfsdev_state_listhead; zs != NULL; zs = zs->zs_next) {
+		if (zs->zs_minor != -1 && zs->zs_priv == priv)
+			return (zs);
+	}
+
+	return (NULL);
+}
+#endif
+
 /*
  * Find a free minor number.  The zfsdev_state_list is expected to
  * be short since it is only a list of currently open file handles.
@@ -8553,11 +8575,7 @@ zfsdev_state_init(void *priv)
 
 	ASSERT(MUTEX_HELD(&zfsdev_state_lock));
 
-#if defined(_WIN32) && defined(_KERNEL)
-	minor = minor((dev_t)priv);
-#else
 	minor = zfsdev_minor_alloc();
-#endif
 
 	if (minor == 0)
 		return (SET_ERROR(ENXIO));
