@@ -93,6 +93,7 @@ struct vnode {
 
 	mount_t *v_mount;
 	struct vnode *v_parent;
+	uint32_t v_pf_children;		/* vnode_umount_preflight() scratch */
 	void *v_data;
 	REPARSE_DATA_BUFFER *v_reparse;
 	SECURITY_DESCRIPTOR *security_descriptor;

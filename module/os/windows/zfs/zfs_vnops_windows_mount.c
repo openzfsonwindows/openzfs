@@ -2601,8 +2601,18 @@ zfs_windows_unmount_impl(const char *datasetname)
 
 		// As part of unmount-preflight, we call vflush()
 		// as it will indicate if we should return EBUSY.
+		/*
+		 * Refuse new opens first (zfs_vnop_lookup() checks
+		 * MNT_UNMOUNTING), then check for handles that are open. The
+		 * dismount below takes a while before it frees any vnode, and
+		 * a directory opened in that time would be force-closed under
+		 * its user, eg. a listing in progress. If we are busy, allow
+		 * opens again.
+		 */
+		vfs_setflags(zmo, MNT_UNMOUNTING);
 		if (vnode_umount_preflight(zmo, NULL,
 		    SKIPROOT|SKIPSYSTEM|SKIPSWAP)) {
+			vfs_clearflags(zmo, MNT_UNMOUNTING);
 			vfs_unbusy(zmo);
 			return (SET_ERROR(EBUSY));
 		}

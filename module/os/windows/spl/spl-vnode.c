@@ -2120,15 +2120,31 @@ vnode_umount_preflight(struct mount *mp, struct vnode *skipvp, int flags)
 
 	mutex_enter(&vnode_all_list_lock);
 
+	/*
+	 * A vnode with v_parent set holds one usecount on that parent
+	 * (vnode_setparent()), so a directory is busy only for the usecount
+	 * beyond those: an open handle. Like a unix unmount, free the files
+	 * and their directories go idle by themselves. Count the children
+	 * of each directory first, without changing any vnode.
+	 */
+	for (rvp = list_head(&vnode_all_list); rvp;
+	    rvp = list_next(&vnode_all_list, rvp))
+		rvp->v_pf_children = 0;
+
+	for (rvp = list_head(&vnode_all_list); rvp;
+	    rvp = list_next(&vnode_all_list, rvp)) {
+		struct vnode *pvp = rvp->v_parent;
+
+		if (pvp != NULL && (!mp || pvp->v_mount == mp))
+			pvp->v_pf_children++;
+	}
+
 	for (rvp = list_head(&vnode_all_list);
 	    rvp;
 	    rvp = list_next(&vnode_all_list, rvp)) {
 
 		// skip vnodes not belonging to this mount
 		if (mp && rvp->v_mount != mp)
-			continue;
-
-		if (vnode_isdir(rvp))
 			continue;
 
 		if (rvp == skipvp)
@@ -2145,7 +2161,15 @@ vnode_umount_preflight(struct mount *mp, struct vnode *skipvp, int flags)
 #endif
 		}
 
-		if (rvp->v_usecount != 0) {
+		/*
+		 * Already reclaimed (no znode, waiting on the dead list to
+		 * age out). A forced vflush ignores usecount, so one can keep
+		 * a stale reference: nobody can be using it any more.
+		 */
+		if (rvp->v_flags & VNODE_DEAD)
+			continue;
+
+		if (rvp->v_usecount > rvp->v_pf_children) {
 			mutex_exit(&vnode_all_list_lock);
 			return (EBUSY);
 		}
