@@ -3138,6 +3138,7 @@ zfs_vnop_reclaim(struct vnode *vp)
 		return (0);
 	}
 	ZTOV(zp) = NULL;
+	zp->z_reclaiming = B_TRUE; /* zfs_zget_ext(): don't wait for a vnode */
 	vnode_clearfsnode(vp); /* vp->v_data = NULL */
 	mutex_exit(&zp->z_lock);
 	// vnode_removefsref(vp); /* ADDREF from vnode_create */
