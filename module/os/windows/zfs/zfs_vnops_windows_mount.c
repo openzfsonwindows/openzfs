@@ -2044,7 +2044,13 @@ matched_mount(PIRP Irp, PDEVICE_OBJECT DeviceToMount,
 	if (dcb->ascii_name)
 		vcb->ascii_name = kmem_strdup(dcb->ascii_name);
 
-	vcb->mountflags = dcb->mountflags;
+	/*
+	 * zfs_vfs_mount() has already run and the property callbacks
+	 * (atime_changed_cb() etc.) have set their flags on vcb, e.g.
+	 * MNT_NOATIME for atime=off. Add the DCB's flags to those, do
+	 * not replace them, or the dataset reads "atime on temporary".
+	 */
+	vcb->mountflags |= dcb->mountflags;
 	if (vfs_isrdonly(dcb))
 		vfs_setrdonly(vcb);
 
