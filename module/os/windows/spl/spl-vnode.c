@@ -1330,7 +1330,18 @@ vnode_recycle_int(vnode_t *vp, int flags)
 		return (-1);
 	}
 
-	if (vp->v_data != NULL) {
+	/*
+	 * Only free the ZFS layer of a vnode nobody is using, unless we
+	 * were told to force it. vflush() without FORCECLOSE (a plain
+	 * export) used to reclaim busy vnodes here too: an in-flight IRP
+	 * holding one (a directory is never held by CcMgr, eg. a create of
+	 * "System Volume Information") then found v_data == NULL.
+	 * A busy vnode is left MARKTERM with its znode, and the last
+	 * vnode_put() (or vnode_drain_delayclose()) recycles it.
+	 */
+	if (vp->v_data != NULL &&
+	    ((flags & FORCECLOSE) ||
+	    ((vp->v_usecount == 0) && (vp->v_iocount == 0)))) {
 		mutex_exit(&vp->v_mutex);
 		if (zfs_vnop_reclaim(vp))
 			panic("vnode_recycle: cannot reclaim\n");
