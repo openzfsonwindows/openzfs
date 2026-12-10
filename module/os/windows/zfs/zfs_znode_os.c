@@ -544,6 +544,7 @@ zfs_znode_alloc(zfsvfs_t *zfsvfs, dmu_buf_t *db, int blksz,
 	 * the zfs_znode_move() callback.
 	 */
 	zp->z_vnode = NULL;
+	zp->z_reclaiming = B_FALSE;
 	zp->z_sa_hdl = NULL;
 	zp->z_unlinked = 0;
 	zp->z_atime_dirty = 0;
@@ -1115,6 +1116,22 @@ again:
 		 */
 		vid = zp->z_vid;
 		vp = ZTOV(zp);
+
+		/*
+		 * zfs_vnop_reclaim() has detached the vnode and is still
+		 * tearing the znode down. No vnode will ever be attached, so
+		 * do not wait for one (and do not touch zp once we drop the
+		 * hold, it is about to be freed). Retry: zfs_znode_hold_enter()
+		 * waits for the reclaim, then no znode is found and a new one
+		 * is made.
+		 */
+		if (vp == NULL && zp->z_reclaiming) {
+			mutex_exit(&zp->z_lock);
+			sa_buf_rele(db, NULL);
+			zfs_znode_hold_exit(zfsvfs, zh);
+			kpreempt(KPREEMPT_SYNC);
+			goto again;
+		}
 
 		/*
 		 * Since we do immediate eviction of the z_dbuf, we

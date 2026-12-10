@@ -76,6 +76,7 @@ extern int zfs_zget_ext(zfsvfs_t *zfsvfs, uint64_t obj_num,
 	uint64_t		z_links;	\
 	uint32_t		z_vid;	\
 	boolean_t		z_is_mapped;	\
+	boolean_t		z_reclaiming;	\
 	taskq_ent_t		z_attach_taskq;	\
 	kcondvar_t		z_attach_cv;	\
 	kmutex_t		z_attach_lock;	\
