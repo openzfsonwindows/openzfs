@@ -11058,6 +11058,23 @@ _Function_class_(DRIVER_DISPATCH)
  * style works out.
  */
 
+	/*
+	 * VN_HOLD() refuses a vnode that is being reclaimed. If its znode is
+	 * gone (a forced unmount, or the vnode was recycled) every handler
+	 * below would find VTOZ(vp) == NULL and crash, so fail the request.
+	 * CLEANUP and CLOSE must still run to release the file object.
+	 */
+	if (hold_vp == NULL &&
+	    IrpSp->FileObject != NULL &&
+	    IrpSp->FileObject->FsContext != NULL &&
+	    IrpSp->MajorFunction != IRP_MJ_CLEANUP &&
+	    IrpSp->MajorFunction != IRP_MJ_CLOSE &&
+	    vnode_fsnode(IrpSp->FileObject->FsContext) == NULL) {
+		Irp->IoStatus.Information = 0;
+		Status = STATUS_FILE_FORCED_CLOSED;
+		goto fs_dispatch_done;
+	}
+
 	switch (IrpSp->MajorFunction) {
 
 	case IRP_MJ_CREATE:
@@ -11619,6 +11636,7 @@ _Function_class_(DRIVER_DISPATCH)
 		break;
 	}
 
+fs_dispatch_done:
 	/* If we held the vp above, release it now. */
 	if (hold_vp != NULL) {
 		VN_RELE(hold_vp);
