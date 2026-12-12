@@ -1839,7 +1839,18 @@ zfs_ioc_pool_export(zfs_cmd_t *zc)
 	boolean_t hardforce = (boolean_t)zc->zc_guid;
 
 	zfs_log_history(zc);
+#ifdef _WIN32
+	/*
+	 * A zvol's disk keeps the zvol open, which would make the pool busy.
+	 * zpool dismounted the volumes on them already, so let go.
+	 */
+	zvol_os_export_detach(zc->zc_name);
+#endif
 	error = spa_export(zc->zc_name, NULL, force, hardforce);
+#ifdef _WIN32
+	if (error != 0)
+		zvol_os_export_attach(zc->zc_name);
+#endif
 
 	return (error);
 }

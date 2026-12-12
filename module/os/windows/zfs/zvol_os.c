@@ -1017,6 +1017,97 @@ zvol_os_detach(char *name)
 	}
 }
 
+/*
+ * Collect the names of the zvols of the pool that are open (attached) or
+ * not, as asked. Returns a kmem array of ZFS_MAX_DATASET_NAME_LEN sized
+ * names that the caller frees, and the count in *countp.
+ */
+static char *
+zvol_os_pool_zvols(const char *pool, boolean_t attached, int *countp)
+{
+	size_t len = strlen(pool);
+	zvol_state_t *zv;
+	char *names = NULL;
+	int pass, n;
+
+	*countp = 0;
+
+	/* Pass 0 counts, pass 1 copies the names out */
+	for (pass = 0; pass < 2; pass++) {
+		n = 0;
+		rw_enter(&zvol_state_lock, RW_READER);
+		for (zv = list_head(&zvol_state_list); zv != NULL;
+		    zv = list_next(&zvol_state_list, zv)) {
+			boolean_t match;
+
+			if (strncmp(zv->zv_name, pool, len) != 0 ||
+			    (zv->zv_name[len] != '/' &&
+			    zv->zv_name[len] != '@'))
+				continue;
+
+			mutex_enter(&zv->zv_state_lock);
+			match = !(zv->zv_flags & ZVOL_REMOVING) &&
+			    ((zv->zv_open_count > 0) == attached);
+			if (match && pass == 1 && n < *countp)
+				(void) strlcpy(names +
+				    n * ZFS_MAX_DATASET_NAME_LEN, zv->zv_name,
+				    ZFS_MAX_DATASET_NAME_LEN);
+			mutex_exit(&zv->zv_state_lock);
+			if (match)
+				n++;
+		}
+		rw_exit(&zvol_state_lock);
+
+		if (pass == 0) {
+			if (n == 0)
+				return (NULL);
+			names = kmem_zalloc(n * ZFS_MAX_DATASET_NAME_LEN,
+			    KM_SLEEP);
+			*countp = n;
+		}
+	}
+	return (names);
+}
+
+/*
+ * A zvol is open for as long as its disk exists, as storport owns it, and
+ * that open holds the pool. Before a pool export, once zpool has dismounted
+ * whatever Windows had on these disks, give the opens back so the pool can
+ * be exported, and remove the disks.
+ */
+void
+zvol_os_export_detach(const char *pool)
+{
+	char *names;
+	int count, i;
+
+	names = zvol_os_pool_zvols(pool, B_TRUE, &count);
+	if (names == NULL)
+		return;
+
+	for (i = 0; i < count; i++)
+		zvol_os_detach(names + i * ZFS_MAX_DATASET_NAME_LEN);
+
+	kmem_free(names, count * ZFS_MAX_DATASET_NAME_LEN);
+}
+
+/* The export failed, bring the disks back */
+void
+zvol_os_export_attach(const char *pool)
+{
+	char *names;
+	int count, i;
+
+	names = zvol_os_pool_zvols(pool, B_FALSE, &count);
+	if (names == NULL)
+		return;
+
+	for (i = 0; i < count; i++)
+		zvol_os_attach(names + i * ZFS_MAX_DATASET_NAME_LEN);
+
+	kmem_free(names, count * ZFS_MAX_DATASET_NAME_LEN);
+}
+
 void
 zvol_wait_close(zvol_state_t *zv)
 {

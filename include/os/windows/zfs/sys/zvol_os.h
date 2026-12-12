@@ -66,6 +66,8 @@ extern int zvolSetVolsize(zvol_state_t *zv);
 extern void zvol_os_attach(const char *name);
 extern void zvol_os_detach_zv(zvol_state_t *zv);
 extern void zvol_os_detach(char *name);
+extern void zvol_os_export_detach(const char *pool);
+extern void zvol_os_export_attach(const char *pool);
 
 #ifdef  __cplusplus
 }
