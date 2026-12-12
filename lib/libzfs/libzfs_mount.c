@@ -1402,6 +1402,10 @@ zpool_disable_datasets(zpool_handle_t *zhp, boolean_t force)
 	int ret = -1;
 	int flags = (force ? MS_FORCE : 0);
 
+	/* Volumes first, so a busy one fails before anything is unmounted */
+	if (zpool_disable_volumes_os(zhp, force) != 0)
+		return (-1);
+
 	namelen = strlen(zhp->zpool_name);
 
 	if ((mnttab = fopen(MNTTAB, "re")) == NULL)

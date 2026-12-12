@@ -21,6 +21,7 @@
  */
 
 #include <Shlobj.h>
+#include <winioctl.h>
 
 #include <dirent.h>
 #include <dlfcn.h>
@@ -601,6 +602,195 @@ zfs_snapshot_unmount(zfs_handle_t *zhp, int flags)
 	free(mountpoint);
 
 	return (ret);
+}
+
+/*
+ * The Windows disk of a zvol reports the dataset name as its serial
+ * number. Find its PhysicalDrive number, or return B_FALSE if the zvol has
+ * no disk (not attached).
+ */
+static boolean_t
+zvol_find_disknumber(const char *name, DWORD *disknum)
+{
+	DWORD n;
+
+	for (n = 0; n < 128; n++) {
+		char path[64];
+		char buf[1024];
+		STORAGE_PROPERTY_QUERY query;
+		STORAGE_DEVICE_DESCRIPTOR *desc;
+		DWORD ret = 0;
+		HANDLE h;
+		char *serial;
+		size_t len;
+
+		(void) snprintf(path, sizeof (path), "\\\\.\\PhysicalDrive%lu",
+		    n);
+		h = CreateFileA(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+		    NULL, OPEN_EXISTING, 0, NULL);
+		if (h == INVALID_HANDLE_VALUE)
+			continue;
+
+		memset(&query, 0, sizeof (query));
+		query.PropertyId = StorageDeviceProperty;
+		query.QueryType = PropertyStandardQuery;
+		memset(buf, 0, sizeof (buf));
+		if (!DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY,
+		    &query, sizeof (query), buf, sizeof (buf), &ret, NULL)) {
+			CloseHandle(h);
+			continue;
+		}
+		CloseHandle(h);
+
+		desc = (STORAGE_DEVICE_DESCRIPTOR *)buf;
+		if (desc->SerialNumberOffset == 0 ||
+		    desc->SerialNumberOffset >= sizeof (buf))
+			continue;
+
+		serial = buf + desc->SerialNumberOffset;
+		len = strlen(serial);
+		while (len > 0 && serial[len - 1] == ' ')
+			serial[--len] = '\0';
+		if (strcmp(serial, name) == 0) {
+			*disknum = n;
+			return (B_TRUE);
+		}
+	}
+	return (B_FALSE);
+}
+
+/*
+ * Volumes that were locked and dismounted for an export. They stay locked
+ * until zpool exits, so nothing can mount them again before the zvol goes.
+ */
+#define	ZVOL_LOCKED_MAX	64
+static HANDLE zvol_locked[ZVOL_LOCKED_MAX];
+static int zvol_nlocked = 0;
+
+static void
+zvol_unlock_all(void)
+{
+	while (zvol_nlocked > 0)
+		CloseHandle(zvol_locked[--zvol_nlocked]);
+}
+
+/*
+ * Lock and dismount every volume that lives on the disk of the zvol "name".
+ * Returns EBUSY if Windows refuses, e.g. files are open on it.
+ */
+static int
+zvol_dismount_volumes(const char *name, DWORD disknum)
+{
+	char volname[MAX_PATH];
+	HANDLE find;
+	int err = 0;
+
+	find = FindFirstVolumeA(volname, sizeof (volname));
+	if (find == INVALID_HANDLE_VALUE)
+		return (0);
+
+	do {
+		union {
+			VOLUME_DISK_EXTENTS ext;
+			char pad[1024];
+		} u;
+		DWORD ret = 0;
+		DWORD i;
+		boolean_t ours = B_FALSE;
+		size_t len = strlen(volname);
+		HANDLE h;
+
+		/* "\\?\Volume{guid}\" opens as a volume without the slash */
+		if (len > 0 && volname[len - 1] == '\\')
+			volname[len - 1] = '\0';
+
+		h = CreateFileA(volname, GENERIC_READ | GENERIC_WRITE,
+		    FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+		    0, NULL);
+		if (h == INVALID_HANDLE_VALUE)
+			continue;
+
+		memset(&u, 0, sizeof (u));
+		if (DeviceIoControl(h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+		    NULL, 0, &u, sizeof (u), &ret, NULL) ||
+		    GetLastError() == ERROR_MORE_DATA) {
+			for (i = 0; i < u.ext.NumberOfDiskExtents; i++) {
+				if (u.ext.Extents[i].DiskNumber == disknum)
+					ours = B_TRUE;
+			}
+		}
+
+		if (!ours) {
+			CloseHandle(h);
+			continue;
+		}
+
+		if (zvol_nlocked >= ZVOL_LOCKED_MAX ||
+		    !DeviceIoControl(h, FSCTL_LOCK_VOLUME, NULL, 0, NULL, 0,
+		    &ret, NULL) ||
+		    !DeviceIoControl(h, FSCTL_DISMOUNT_VOLUME, NULL, 0, NULL,
+		    0, &ret, NULL)) {
+			(void) fprintf(stderr,
+			    "volume of zvol '%s' is in use\n", name);
+			CloseHandle(h);
+			err = EBUSY;
+			break;
+		}
+		zvol_locked[zvol_nlocked++] = h;
+	} while (FindNextVolumeA(find, volname, sizeof (volname)));
+
+	FindVolumeClose(find);
+	return (err);
+}
+
+struct zvol_export_arg {
+	int za_err;
+};
+
+static int
+zvol_export_cb(zfs_handle_t *zhp, void *data)
+{
+	struct zvol_export_arg *za = data;
+	DWORD disknum;
+
+	if (za->za_err == 0 && zfs_get_type(zhp) == ZFS_TYPE_VOLUME &&
+	    zvol_find_disknumber(zfs_get_name(zhp), &disknum))
+		za->za_err = zvol_dismount_volumes(zfs_get_name(zhp),
+		    disknum);
+
+	zfs_close(zhp);
+	return (0);
+}
+
+/*
+ * Called at the start of zpool_disable_datasets(), before any dataset is
+ * unmounted. A zvol is open for as long as its disk exists, so ask Windows
+ * to dismount what is on the zvols: if it refuses, the pool is busy. The
+ * volumes stay locked until zpool exits and the kernel drops its hold on the
+ * zvols when the export starts.
+ */
+int
+zpool_disable_volumes_os(zpool_handle_t *zhp, boolean_t force)
+{
+	struct zvol_export_arg za = { 0 };
+	zfs_handle_t *root;
+
+	(void) force;
+
+	root = zfs_open(zhp->zpool_hdl, zpool_get_name(zhp),
+	    ZFS_TYPE_FILESYSTEM);
+	if (root == NULL)
+		return (0);
+
+	(void) zfs_iter_dependents(root, B_FALSE, zvol_export_cb, &za);
+	zfs_close(root);
+
+	if (za.za_err != 0) {
+		zvol_unlock_all();
+		errno = za.za_err;
+		return (-1);
+	}
+	return (0);
 }
 
 /* Called from the tail end of zpool_disable_datasets() */

@@ -140,6 +140,14 @@ zfs_mount_delegation_check(void)
 	return (0);
 }
 
+/* Called at the start of zpool_disable_datasets() */
+int
+zpool_disable_volumes_os(zpool_handle_t *zhp, boolean_t force)
+{
+	(void) zhp, (void) force;
+	return (0);
+}
+
 /* Called from the tail end of zpool_disable_datasets() */
 void
 zpool_disable_datasets_os(zpool_handle_t *zhp, boolean_t force)
