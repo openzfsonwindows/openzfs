@@ -138,6 +138,146 @@ extern int zvol_start(PDRIVER_OBJECT DriverObject,
     PUNICODE_STRING pRegistryPath);
 extern int initDbgCircularBuffer(void);
 extern int finiDbgCircularBuffer(void);
+extern void saveBufferTo(const wchar_t *);
+extern uchar_t zfs_cbuf_save[];
+
+/*
+ * OpenZVOL keeps its own debug ring buffer. As with OpenZFS, set the
+ * "cbuf_save" value to 1 under this driver's registry key
+ * (HKLM\SYSTEM\CurrentControlSet\Services\OpenZVOL) to write it out.
+ */
+#define	ZVOL_CBUF_FILENAME \
+	L"\\??\\C:\\Program Files\\OpenZFS On Windows\\zvol.txt"
+#define	ZVOL_CBUF_VALUE		L"cbuf_save"
+#define	ZVOL_CBUF_DEFAULT	L"Set this to 1 to save cbuf"
+
+static HANDLE zvol_reg_fd = NULL;
+static WORK_QUEUE_ITEM zvol_reg_wqi;
+static IO_STATUS_BLOCK zvol_reg_iosb;
+static volatile LONG zvol_reg_inflight = 0;
+static KEVENT zvol_reg_idle;
+
+static void zvol_registry_arm(void);
+
+static void
+zvol_registry_done(void)
+{
+	if (InterlockedDecrement(&zvol_reg_inflight) == 0)
+		KeSetEvent(&zvol_reg_idle, 0, FALSE);
+}
+
+static void
+zvol_registry_set(PCWSTR text, ULONG chars)
+{
+	UNICODE_STRING name;
+
+	RtlInitUnicodeString(&name, ZVOL_CBUF_VALUE);
+	ZwSetValueKey(zvol_reg_fd, &name, 0, REG_SZ, (PVOID)text,
+	    (chars + 1) * sizeof (WCHAR));
+}
+
+static void
+zvol_registry_check(void)
+{
+	UNICODE_STRING name;
+	UCHAR buf[sizeof (KEY_VALUE_PARTIAL_INFORMATION) + 64];
+	PKEY_VALUE_PARTIAL_INFORMATION kv = (PKEY_VALUE_PARTIAL_INFORMATION)buf;
+	ULONG len = 0;
+	boolean_t want = B_FALSE;
+	WCHAR msg[100];
+	ULONG i;
+
+	RtlInitUnicodeString(&name, ZVOL_CBUF_VALUE);
+	if (!NT_SUCCESS(ZwQueryValueKey(zvol_reg_fd, &name,
+	    KeyValuePartialInformation, kv, sizeof (buf), &len)))
+		return;
+
+	if (kv->Type == REG_DWORD && kv->DataLength >= sizeof (ULONG))
+		want = (*(ULONG *)kv->Data == 1);
+	else if (kv->Type == REG_SZ && kv->DataLength >= sizeof (WCHAR))
+		want = (((WCHAR *)kv->Data)[0] == L'1');
+
+	if (!want)
+		return;
+
+	saveBufferTo(ZVOL_CBUF_FILENAME);
+
+	/* Report the result in the value, and take the "1" out. */
+	for (i = 0; i < ARRAY_SIZE(msg) - 1 && zfs_cbuf_save[i] != 0; i++)
+		msg[i] = zfs_cbuf_save[i];
+	msg[i] = 0;
+	zvol_registry_set(msg, i);
+}
+
+static void
+zvol_registry_change(PVOID Parameter)
+{
+	UNREFERENCED_PARAMETER(Parameter);
+
+	if (zvol_reg_fd != NULL) {
+		zvol_registry_check();
+		zvol_registry_arm();
+	}
+	zvol_registry_done();
+}
+
+static void
+zvol_registry_arm(void)
+{
+	if (zvol_reg_fd == NULL)
+		return;
+
+	ExInitializeWorkItem(&zvol_reg_wqi, zvol_registry_change, NULL);
+	KeClearEvent(&zvol_reg_idle);
+	InterlockedIncrement(&zvol_reg_inflight);
+	if (!NT_SUCCESS(ZwNotifyChangeKey(zvol_reg_fd, NULL,
+	    (PVOID)&zvol_reg_wqi, (PVOID)DelayedWorkQueue, &zvol_reg_iosb,
+	    REG_NOTIFY_CHANGE_LAST_SET, FALSE, NULL, 0, TRUE)))
+		zvol_registry_done();
+}
+
+static void
+zvol_registry_init(PUNICODE_STRING pRegistryPath)
+{
+	OBJECT_ATTRIBUTES oa;
+	UNICODE_STRING name;
+	UCHAR buf[sizeof (KEY_VALUE_PARTIAL_INFORMATION) + 64];
+	ULONG len;
+
+	KeInitializeEvent(&zvol_reg_idle, NotificationEvent, TRUE);
+
+	InitializeObjectAttributes(&oa, pRegistryPath,
+	    OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+	if (!NT_SUCCESS(ZwOpenKey(&zvol_reg_fd,
+	    KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_NOTIFY, &oa))) {
+		zvol_reg_fd = NULL;
+		return;
+	}
+
+	/* Make the value visible, so it can be found and edited. */
+	RtlInitUnicodeString(&name, ZVOL_CBUF_VALUE);
+	if (!NT_SUCCESS(ZwQueryValueKey(zvol_reg_fd, &name,
+	    KeyValuePartialInformation, buf, sizeof (buf), &len)))
+		zvol_registry_set(ZVOL_CBUF_DEFAULT,
+		    (ULONG)wcslen(ZVOL_CBUF_DEFAULT));
+
+	zvol_registry_arm();
+}
+
+static void
+zvol_registry_fini(void)
+{
+	HANDLE fd = zvol_reg_fd;
+
+	zvol_reg_fd = NULL;
+	if (fd == NULL)
+		return;
+
+	/* Closing completes the pending notify; wait for it to drain. */
+	ZwClose(fd);
+	KeWaitForSingleObject(&zvol_reg_idle, Executive, KernelMode, FALSE,
+	    NULL);
+}
 
 int (*pzvol_os_read_zv)(zvol_state_t *zv, zfs_uio_t *uio,
     int flags) = NULL;
@@ -438,6 +578,7 @@ OpenZVOLUnloadRoutine(IN PDRIVER_OBJECT DriverObject)
 		IoDeleteDevice(dev);
 	}
 
+	zvol_registry_fini();
 	finiDbgCircularBuffer();
 }
 
@@ -560,6 +701,7 @@ DriverEntry(_In_ PDRIVER_OBJECT DriverObject,
 	Storport_DriverObject = DriverObject;
 
 	initDbgCircularBuffer();
+	zvol_registry_init(pRegistryPath);
 
 	dprintf("OpenZVOL: DriverEntry\n");
 

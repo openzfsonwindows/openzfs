@@ -42,6 +42,7 @@ char *cbuf = NULL;
 static unsigned long long cbuf_size = 0x100000; // 1MB
 static unsigned long long startOff = 0;
 void saveBuffer(void);
+void saveBufferTo(const wchar_t *);
 
 #define	CBUF_SAVE_LEN 100
 #define	CBUF_FILENAME L"\\??\\C:\\Program Files\\OpenZFS On Windows\\cbuf.txt"
@@ -184,6 +185,13 @@ printBuffer(const char *fmt, ...)
 void
 saveBuffer(void)
 {
+	saveBufferTo(CBUF_FILENAME);
+}
+
+// OpenZVOL has its own buffer, and saves it to its own file.
+void
+saveBufferTo(const wchar_t *filename)
+{
 	UNICODE_STRING fileNameUnicode;
 	OBJECT_ATTRIBUTES objectAttributes;
 	HANDLE fileHandle;
@@ -191,7 +199,7 @@ saveBuffer(void)
 	NTSTATUS status;
 	int len;
 
-	RtlInitUnicodeString(&fileNameUnicode, CBUF_FILENAME);
+	RtlInitUnicodeString(&fileNameUnicode, filename);
 
 	InitializeObjectAttributes(&objectAttributes, &fileNameUnicode,
 	    OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
@@ -221,9 +229,9 @@ saveBuffer(void)
 
 		ZwClose(fileHandle);
 		snprintf(zfs_cbuf_save, sizeof (zfs_cbuf_save),
-		    "* Saved %S", CBUF_FILENAME);
+		    "* Saved %S", filename);
 	} else {
 		snprintf(zfs_cbuf_save, sizeof (zfs_cbuf_save),
-		    "* Unable to open %S", CBUF_FILENAME);
+		    "* Unable to open %S", filename);
 	}
 }
