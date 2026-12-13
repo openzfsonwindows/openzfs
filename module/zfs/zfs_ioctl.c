@@ -1789,7 +1789,15 @@ zfs_ioc_pool_destroy(zfs_cmd_t *zc)
 {
 	int error;
 	zfs_log_history(zc);
+#ifdef _WIN32
+	/* As for export: let go of the zvols, their disks hold the pool */
+	zvol_os_export_detach(zc->zc_name);
+#endif
 	error = spa_destroy(zc->zc_name);
+#ifdef _WIN32
+	if (error != 0)
+		zvol_os_export_attach(zc->zc_name);
+#endif
 
 	return (error);
 }
