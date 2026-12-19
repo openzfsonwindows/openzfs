@@ -283,9 +283,16 @@ zed_import_one_json(uint32_t flags, uint64_t guid,
 	boolean_t can_be_active = (flags & ZIMP_FORCE) ? B_TRUE : B_FALSE;
 	nvlist_t *pools = search_pools(can_be_active, guid, NULL, 0);
 
-	/* Not on the disks, so it was found by path */
-	if (!pools && paths != NULL && paths_len != 0)
+	/*
+	 * Not on the disks, so it was found by path. A search that finds
+	 * nothing returns an empty list, not NULL.
+	 */
+	if ((!pools || nvlist_empty(pools)) && paths != NULL &&
+	    paths_len != 0) {
+		if (pools != NULL)
+			nvlist_free(pools);
 		pools = search_pools(can_be_active, guid, paths, paths_len);
+	}
 
 	if (!pools) {
 		fnvlist_add_string(res, "err", "no candidates");

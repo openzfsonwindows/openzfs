@@ -408,6 +408,44 @@ static int parse_import_pool(const char *json, int len,
 	return (got_pool);
 }
 
+/*
+ * The service answers a failed import with {"ok": false, "err": "..."}
+ * and still succeeds at the RPC level. Returns 1 if the import worked,
+ * else 0 with the reason in err (wide, may be empty).
+ */
+static int
+import_succeeded(const char *json, int len, wchar_t *err, size_t err_sz)
+{
+	jsmn_parser p;
+	jsmntok_t tok[256];
+	int ok = 0;
+
+	if (err_sz)
+		err[0] = 0;
+	jsmn_init(&p);
+	int n = jsmn_parse(&p, json, len, tok, _countof(tok));
+	if (n < 1 || tok[0].type != JSMN_OBJECT)
+		return (0);
+
+	for (int i = 1; i + 1 < n; i++) {
+		if (tok[i].type != JSMN_STRING)
+			continue;
+		if (jsmn_eq(json, &tok[i], "ok") &&
+		    tok[i + 1].type == JSMN_PRIMITIVE) {
+			ok = (json[tok[i + 1].start] == 't');
+			i++;
+		} else if (jsmn_eq(json, &tok[i], "err") &&
+		    tok[i + 1].type == JSMN_STRING && err_sz) {
+			char msg[160] = { 0 };
+			jsmn_copy_string(json, &tok[i + 1], msg, sizeof (msg));
+			MultiByteToWideChar(CP_UTF8, 0, msg, -1, err,
+			    (int)err_sz);
+			i++;
+		}
+	}
+	return (ok);
+}
+
 static INT_PTR CALLBACK
 ImportDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -543,6 +581,19 @@ ImportDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 			if (ok) {
 				char poolA[128] = { 0 };
 				uint64_t guid2 = 0;
+				wchar_t err[160] = L"";
+				if (!import_succeeded((const char *)out,
+				    (int)outlen, err, _countof(err))) {
+					HeapFree(GetProcessHeap(), 0, out);
+					wchar_t msg[256];
+					_snwprintf_s(msg, _countof(msg),
+					    _TRUNCATE, L"Import failed: %s",
+					    err[0] ? err : L"unknown error");
+					SetDlgItemTextW(hDlg, IDC_STATUS, msg);
+					PostMessageW(hDlg, WM_APP_IMPORT_DONE,
+					    FALSE, 0);
+					return (TRUE);
+				}
 				if (parse_import_pool((const char *)out,
 				    (int)outlen, poolA, sizeof (poolA),
 				    &guid2)) {
