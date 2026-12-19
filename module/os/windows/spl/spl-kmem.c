@@ -3016,6 +3016,26 @@ kmem_cache_magazine_enable(kmem_cache_t *cp)
 
 }
 
+/*
+ * Drop every cached free buffer a cache holds in its magazines, then let
+ * it use magazines again. Unlike kmem_reap(), which only frees what has
+ * fallen out of the depot's working set, this does not wait.
+ */
+static void
+kmem_cache_magazine_flush(kmem_cache_t *cp)
+{
+	kmem_cache_magazine_purge(cp);
+	kmem_cache_magazine_enable(cp);
+}
+
+static void
+kmem_flush_all(void)
+{
+	if (kmem_taskq == NULL)
+		return;
+	kmem_cache_applyall(kmem_cache_magazine_flush, kmem_taskq, TQ_SLEEP);
+}
+
 static void
 kmem_cache_magazine_disable(kmem_cache_t *cp)
 {
@@ -4620,17 +4640,9 @@ spl_free_set_fast_pressure(boolean_t state)
 	spl_free_last_pressure = zfs_lbolt();
 }
 
-void
-spl_free_reap_caches(void)
+static void
+spl_free_reap_caches_now(void)
 {
-	// note: this may take some time
-	static hrtime_t last_reap = 0;
-	const hrtime_t reap_after = SEC2NSEC(60);
-	const hrtime_t curtime = gethrtime();
-
-	if (curtime - last_reap < reap_after)
-		return;
-
 	kmem_reap();
 	vmem_qcache_reap(kmem_va_arena);
 
@@ -4655,6 +4667,48 @@ spl_free_reap_caches(void)
 	 */
 	extern vmem_t *spl_heap_arena;
 	vmem_qcache_reap(spl_heap_arena);
+}
+
+void
+spl_free_reap_caches(void)
+{
+	// note: this may take some time
+	static hrtime_t last_reap = 0;
+	const hrtime_t reap_after = SEC2NSEC(60);
+	const hrtime_t curtime = gethrtime();
+
+	if (curtime - last_reap < reap_after)
+		return;
+
+	spl_free_reap_caches_now();
+}
+
+/*
+ * Nothing asks for memory back once a pool is exported: the prune
+ * callback is gone with the mounts, and a machine with free RAM never
+ * reports pressure, so the idle slabs stayed in nonpaged pool until
+ * the driver unloaded. Ask for reaps after an export (or destroy), the
+ * first once the exported pool's vnodes have aged past
+ * vnode_drain_delayclose()'s 5 second margin.
+ *
+ * One plain reap is not enough: kmem_reap() only queues the per-cache
+ * reaps, is limited to once per kmem_reap_interval, and frees only the
+ * magazines that have fallen out of the depot's working set, which on
+ * an idle machine drained abd_chunk at a few hundred buffers a second.
+ * So the first pass flushes every cache's magazines outright, and the
+ * passes that follow, one interval apart, let the arena reaps collect
+ * the slabs that released.
+ */
+#define	SPL_REAP_EXPORT_PASSES	4
+static volatile _Atomic uint64_t spl_free_reap_at = 0;
+static volatile _Atomic int spl_free_reap_passes = 0;
+extern int vnode_drain_delayclose(int);
+
+void
+spl_free_reap_after_export(void)
+{
+	spl_free_reap_passes = SPL_REAP_EXPORT_PASSES;
+	spl_free_reap_at = zfs_lbolt() + 7 * hz;
 }
 
 void
@@ -4730,6 +4784,17 @@ spl_free_thread()
 		if (spl_free_maybe_reap_flag == true) {
 			spl_free_maybe_reap_flag = false;
 			spl_free_reap_caches();
+		}
+
+		if (spl_free_reap_at != 0 && zfs_lbolt() >= spl_free_reap_at) {
+			spl_free_reap_at = 0;
+			(void) vnode_drain_delayclose(0);
+			if (spl_free_reap_passes == SPL_REAP_EXPORT_PASSES)
+				kmem_flush_all();
+			spl_free_reap_caches_now();
+			if (--spl_free_reap_passes > 0)
+				spl_free_reap_at = zfs_lbolt() +
+				    (kmem_reap_interval.tv_sec + 1) * hz;
 		}
 
 		uint64_t time_now = zfs_lbolt();
