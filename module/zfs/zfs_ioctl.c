@@ -1797,6 +1797,8 @@ zfs_ioc_pool_destroy(zfs_cmd_t *zc)
 #ifdef _WIN32
 	if (error != 0)
 		zvol_os_export_attach(zc->zc_name);
+	else
+		spl_free_reap_after_export();
 #endif
 
 	return (error);
@@ -1858,6 +1860,8 @@ zfs_ioc_pool_export(zfs_cmd_t *zc)
 #ifdef _WIN32
 	if (error != 0)
 		zvol_os_export_attach(zc->zc_name);
+	else
+		spl_free_reap_after_export();
 #endif
 
 	return (error);

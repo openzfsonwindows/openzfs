@@ -83,6 +83,7 @@ int64_t spl_free_wrapper(void);
 int64_t spl_free_manual_pressure_wrapper(void);
 boolean_t spl_free_fast_pressure_wrapper(void);
 void spl_free_set_pressure(int64_t);
+void spl_free_reap_after_export(void);
 void spl_free_set_fast_pressure(boolean_t);
 uint64_t spl_free_last_pressure_wrapper(void);
 
