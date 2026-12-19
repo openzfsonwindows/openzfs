@@ -46,8 +46,6 @@ build_import_props(uint32_t flags, const char *altroot_utf8)
 	VERIFY0(nvlist_alloc(&props, NV_UNIQUE_NAME, 0));
 	if (flags & ZIMP_READONLY)
 		VERIFY0(nvlist_add_string(props, "readonly", "on"));
-	if (flags & ZIMP_NOMOUNT)
-		VERIFY0(nvlist_add_string(props, "mountpoint", "none"));
 	if (altroot_utf8 && altroot_utf8[0])
 		VERIFY0(nvlist_add_string(props, "altroot", altroot_utf8));
 	return (props);

@@ -596,7 +596,8 @@ ImportDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 				}
 				if (parse_import_pool((const char *)out,
 				    (int)outlen, poolA, sizeof (poolA),
-				    &guid2)) {
+				    &guid2) &&
+				    !(flags & ZIMP_NOMOUNT)) {
 					mount_one_pool(hDlg, poolA, flags);
 				}
 				HeapFree(GetProcessHeap(), 0, out);
