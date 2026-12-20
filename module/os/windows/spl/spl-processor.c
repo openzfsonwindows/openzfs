@@ -51,8 +51,21 @@ getcpuid()
 static void
 kfpu_state_init(void)
 {
+	RTL_OSVERSIONINFOW vi = { sizeof (vi) };
+
 	kfpu_state = (uint32_t)RtlGetEnabledExtendedFeatures(
 	    XSTATE_MASK_LEGACY | XSTATE_MASK_AVX | XSTATE_MASK_AVX512);
+
+	/*
+	 * Windows 7 bugchecks (0x131) if the mask is zero or includes the x87
+	 * and SSE bits: it only takes the extended components. Without AVX
+	 * the mask is 0 and kfpu_begin() skips the call.
+	 */
+	if (NT_SUCCESS(RtlGetVersion(&vi)) &&
+	    (vi.dwMajorVersion < 6 ||
+	    (vi.dwMajorVersion == 6 && vi.dwMinorVersion < 2)))
+		kfpu_state &= ~(uint32_t)XSTATE_MASK_LEGACY;
+
 	dprintf("SPL: kfpu mask 0x%x\n", kfpu_state);
 }
 #endif

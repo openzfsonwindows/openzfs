@@ -6632,11 +6632,22 @@ ioctl_query_device_name(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 	name = Irp->AssociatedIrp.SystemBuffer;
 	ULONG requiredSize = sizeof (MOUNTDEV_NAME) + devname->Length;
 
-	// Check if the output buffer is large enough
-	if (OutputBufferLength < requiredSize) {
+	if (OutputBufferLength < sizeof (MOUNTDEV_NAME)) {
 		Irp->IoStatus.Status = STATUS_BUFFER_TOO_SMALL;
-		Irp->IoStatus.Information = requiredSize;
+		Irp->IoStatus.Information = sizeof (MOUNTDEV_NAME);
 		return (STATUS_BUFFER_TOO_SMALL);
+	}
+
+	/*
+	 * The caller probes with a header-sized buffer, and expects the name
+	 * length back with STATUS_BUFFER_OVERFLOW. Windows 7 MountMgr treats
+	 * any other status as a failure and drops the device.
+	 */
+	if (OutputBufferLength < requiredSize) {
+		name->NameLength = devname->Length;
+		Irp->IoStatus.Status = STATUS_BUFFER_OVERFLOW;
+		Irp->IoStatus.Information = sizeof (MOUNTDEV_NAME);
+		return (STATUS_BUFFER_OVERFLOW);
 	}
 
 	// Set the length of the device name

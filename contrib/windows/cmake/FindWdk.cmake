@@ -162,7 +162,7 @@ function(wdk_add_driver _target)
 
     target_link_libraries(${_target} WDK::NTOSKRNL WDK::HAL WDK::WMILIB)
 
-    if(WDK::BUFFEROVERFLOWK)
+    if(TARGET WDK::BUFFEROVERFLOWK)
         target_link_libraries(${_target} WDK::BUFFEROVERFLOWK) # to support Windows 7 and Vista
     else()
         target_link_libraries(${_target} WDK::BUFFEROVERFLOWFASTFAILK)

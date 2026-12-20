@@ -152,8 +152,9 @@ kfpu_restore_xmm(const uint64_t *v)
 #define	kfpu_begin(ctx) \
 	do { \
 		kfpu_save_xmm((ctx)->xmm); \
-		(ctx)->saveStatus = KeSaveExtendedProcessorState( \
-		    kfpu_state, &(ctx)->SaveState); \
+		(ctx)->saveStatus = (kfpu_state != 0) ? \
+		    KeSaveExtendedProcessorState(kfpu_state, \
+		    &(ctx)->SaveState) : STATUS_NOT_SUPPORTED; \
 	} while (0)
 
 #define	kfpu_end(ctx) \

@@ -2319,15 +2319,33 @@ out:
 	return (status);
 }
 
-NTSTATUS IoSetDeviceInterfacePropertyData(
-	PUNICODE_STRING SymbolicLinkName,
-	const DEVPROPKEY *PropertyKey,
-	LCID Lcid,
-	ULONG Flags,
-	DEVPROPTYPE Type,
-	ULONG Size,
-	PVOID Data
-);
+/*
+ * Not exported by Windows 7, and importing it stops the driver from loading
+ * there. Look it up, and do without if it is missing: the properties only
+ * matter for Previous Versions.
+ */
+typedef NTSTATUS (*IoSetDeviceInterfacePropertyData_t)(
+    PUNICODE_STRING SymbolicLinkName, const DEVPROPKEY *PropertyKey,
+    LCID Lcid, ULONG Flags, DEVPROPTYPE Type, ULONG Size, PVOID Data);
+
+static NTSTATUS
+zfs_set_interface_property(PUNICODE_STRING SymbolicLinkName,
+    const DEVPROPKEY *PropertyKey, DEVPROPTYPE Type, ULONG Size, PVOID Data)
+{
+	static IoSetDeviceInterfacePropertyData_t fn;
+	UNICODE_STRING name;
+
+	if (fn == NULL) {
+		RtlInitUnicodeString(&name,
+		    L"IoSetDeviceInterfacePropertyData");
+		fn = (IoSetDeviceInterfacePropertyData_t)
+		    MmGetSystemRoutineAddress(&name);
+	}
+	if (fn == NULL)
+		return (STATUS_NOT_SUPPORTED);
+
+	return (fn(SymbolicLinkName, PropertyKey, 0, 0, Type, Size, Data));
+}
 
 void
 mount_add_device(PDRIVER_OBJECT DriverObject,
@@ -2376,15 +2394,15 @@ mount_add_device(PDRIVER_OBJECT DriverObject,
 		    2
 		};
 		DEVPROP_BOOLEAN val = DEVPROP_FALSE;
-		NTSTATUS sprop_status = IoSetDeviceInterfacePropertyData(
+		NTSTATUS sprop_status = zfs_set_interface_property(
 		    &zmo->deviceInterfaceName,
-		    &kStorageSysCritical, 0, 0,
+		    &kStorageSysCritical,
 		    DEVPROP_TYPE_BOOLEAN, sizeof (DEVPROP_BOOLEAN), &val);
 		dprintf("Set DEVPKEY_Storage_SystemCritical: 0x%lx\n",
 		    sprop_status);
-		sprop_status = IoSetDeviceInterfacePropertyData(
+		sprop_status = zfs_set_interface_property(
 		    &zmo->deviceInterfaceName,
-		    &kStoragePortable, 0, 0,
+		    &kStoragePortable,
 		    DEVPROP_TYPE_BOOLEAN, sizeof (DEVPROP_BOOLEAN), &val);
 		dprintf("Set DEVPKEY_Storage_Portable: 0x%lx\n",
 		    sprop_status);

@@ -119,14 +119,35 @@ ZFS_MODULE_RAW(zfs, disable_wincache, zfs_disable_wincache,
 extern void UnlockAndFreeMdl(PMDL);
 
 
-void CcSetAdditionalCacheAttributesEx(
-	[in] PFILE_OBJECT FileObject,
-	[in] ULONG Flags
-);
-void __stdcall PsUpdateDiskCounters(PEPROCESS Process,
+/*
+ * These are not exported by Windows 7, and importing them stops the driver
+ * from loading there. Look them up when the driver starts, and do without
+ * if they are missing: they only feed the disk I/O statistics.
+ */
+typedef void (*CcSetAdditionalCacheAttributesEx_t)(
+    PFILE_OBJECT FileObject, ULONG Flags);
+typedef void (*PsUpdateDiskCounters_t)(PEPROCESS Process,
     ULONG64 BytesRead, ULONG64 BytesWritten,
     ULONG ReadOperationCount, ULONG WriteOperationCount,
     ULONG FlushOperationCount);
+
+static CcSetAdditionalCacheAttributesEx_t pCcSetAdditionalCacheAttributesEx;
+static PsUpdateDiskCounters_t pPsUpdateDiskCounters;
+
+static void
+zfs_resolve_optional_apis(void)
+{
+	UNICODE_STRING name;
+
+	RtlInitUnicodeString(&name, L"CcSetAdditionalCacheAttributesEx");
+	pCcSetAdditionalCacheAttributesEx =
+	    (CcSetAdditionalCacheAttributesEx_t)
+	    MmGetSystemRoutineAddress(&name);
+
+	RtlInitUnicodeString(&name, L"PsUpdateDiskCounters");
+	pPsUpdateDiskCounters = (PsUpdateDiskCounters_t)
+	    MmGetSystemRoutineAddress(&name);
+}
 
 /*
  * The mount_t a file object belongs to, for the Cache Manager callbacks.
@@ -363,8 +384,9 @@ zfs_init_cache(FILE_OBJECT *fo, struct vnode *vp, CC_FILE_SIZES *ccfs)
 				    &CacheManagerCallbacks, fo);
 				dprintf("CcInitializeCacheMap called on vp"
 				    " %p\n", vp);
-				CcSetAdditionalCacheAttributesEx(fo,
-				    CC_ENABLE_DISK_IO_ACCOUNTING);
+				if (pCcSetAdditionalCacheAttributesEx != NULL)
+					pCcSetAdditionalCacheAttributesEx(fo,
+					    CC_ENABLE_DISK_IO_ACCOUNTING);
 				dprintf("%s: CcInitializeCacheMap\n", __func__);
 			} else {
 				/*
@@ -8300,8 +8322,8 @@ fs_write_impl(PDEVICE_OBJECT DeviceObject, PIRP Irp, PIO_STACK_LOCATION IrpSp,
 			    IoGetTopLevelIrp() == Irp)
 				thread = PsGetCurrentThread();
 
-			if (thread)
-				PsUpdateDiskCounters(
+			if (thread && pPsUpdateDiskCounters != NULL)
+				pPsUpdateDiskCounters(
 				    PsGetThreadProcess(thread),
 				    0, IrpSp->Parameters.Write.Length, 0, 1, 0);
 		}
@@ -11968,6 +11990,8 @@ zfs_windows_vnops_callback(PDEVICE_OBJECT deviceObject)
 int
 zfs_vfsops_init(void)
 {
+
+	zfs_resolve_optional_apis();
 
 #ifdef DEBUG_IOCOUNT
 	mutex_init(&GIANT_SERIAL_LOCK, NULL, MUTEX_DEFAULT, NULL);
