@@ -6518,6 +6518,7 @@ query_directory_FileFullDirectoryInformation(PDEVICE_OBJECT DeviceObject,
 	    IrpSp->Flags & SL_RETURN_SINGLE_ENTRY ? 1 : 0;
 	int ret;
 	boolean_t initial = B_FALSE;
+	boolean_t first_call;
 	mount_t *zmo;
 	zfsvfs_t *zfsvfs;
 	NTSTATUS Status = STATUS_NO_SUCH_FILE;
@@ -6552,6 +6553,13 @@ query_directory_FileFullDirectoryInformation(PDEVICE_OBJECT DeviceObject,
 	} else {
 		/* Just use zccb->dirlist_index from last call */
 	}
+
+	/*
+	 * Nothing listed yet. Only then is an empty result "no such file";
+	 * a later call with nothing left is the normal end of the listing,
+	 * also when no search name was saved (no name, or "*").
+	 */
+	first_call = (flag_restart_scan || zccb->dirlist_index == 0);
 
 	// Did last call complete listing?
 	if (zccb->dir_eof)
@@ -6714,7 +6722,7 @@ query_directory_FileFullDirectoryInformation(PDEVICE_OBJECT DeviceObject,
 			 */
 			Status = STATUS_SUCCESS;
 		} else { // outcount == 0
-			Status = initial ?
+			Status = (initial && first_call) ?
 			    STATUS_NO_SUCH_FILE :
 			    STATUS_NO_MORE_FILES;
 		}
