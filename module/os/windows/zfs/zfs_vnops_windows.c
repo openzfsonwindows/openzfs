@@ -3140,7 +3140,20 @@ zfs_vnop_lookup(PIRP Irp, PIO_STACK_LOCATION IrpSp, mount_t *zmo)
 int
 zfs_vnop_reclaim(struct vnode *vp)
 {
-	znode_t *zp = VTOZ(vp);
+	znode_t *zp;
+
+	/*
+	 * A vnode with v_parent set holds one usecount on that parent
+	 * (vnode_setparent()). IRP_MJ_CLEANUP drops it, but a vnode that
+	 * was only ever zget()ed (zfs_build_path(), readdir) has no
+	 * cleanup, so reclaiming it here would leak the usecount on the
+	 * parent for good: the directory then looks in use, and rmdir
+	 * quietly fails with "not empty" at cleanup, export says busy.
+	 * No-op if the parent was already released.
+	 */
+	vnode_setparent(vp, NULL);
+
+	zp = VTOZ(vp);
 	if (zp == NULL) {
 		ASSERT("NULL zp in reclaim?");
 		return (0);
